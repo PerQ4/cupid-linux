@@ -1,0 +1,107 @@
+name: build-cupid
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-build]
+    paths:
+      - ".github/workflows/build-cupid.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            git python3 python3-venv python3-pip rsync curl ca-certificates \
+            device-tree-compiler android-tools-adb android-tools-fastboot \
+            android-sdk-libsparse-utils e2fsprogs file bc bzip2 unzip xz-utils zip \
+            ccache build-essential libssl-dev parted dosfstools mtools \
+            qemu-user-static binfmt-support zstd
+          sudo modprobe loop || true
+          sudo systemctl restart systemd-binfmt || true
+          sudo losetup -f
+
+      - name: Install pmbootstrap and avbtool
+        run: |
+          python3 -m venv "$HOME/pmbvenv"
+          "$HOME/pmbvenv/bin/pip" install -U pip
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$HOME/pmbootstrap-src"
+          "$HOME/pmbvenv/bin/pip" install -e "$HOME/pmbootstrap-src"
+          echo "$HOME/pmbvenv/bin" >> "$GITHUB_PATH"
+          curl -fsSL 'https://android.googlesource.com/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT' \
+            | base64 -d | sudo tee /usr/local/bin/avbtool >/dev/null
+          sudo chmod +x /usr/local/bin/avbtool
+          avbtool --help >/dev/null
+          pmbootstrap --version
+
+      - name: Prepare pmaports and config
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
+          mkdir -p work
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git work/pmaports
+          mkdir -p "$HOME/.config"
+          printf '[pmbootstrap]\nlocale = en_US.UTF-8\ntimezone = UTC\nuser = pot\n' > "$HOME/.config/pmbootstrap_v3.cfg"
+          cat > cupid.env <<'EOF'
+          CUPID_KERNEL=mainline
+          CUPID_UI=console
+          CUPID_PASSWORD=cupidpot
+          CUPID_NO_LOCAL=1
+          EOF
+          export PATH="$HOME/pmbvenv/bin:$PATH"
+          scripts/setup.sh
+
+      - name: Build
+        run: |
+          export PATH="$HOME/pmbvenv/bin:$PATH"
+          export CUPID_NO_LOCAL=1
+          df -h /
+          scripts/build.sh
+          df -h /
+
+      - name: Pack images
+        run: |
+          cd out
+          sha256sum boot.img vbmeta-disabled.img xiaomi-cupid.img > SHA256SUMS
+          zstd -T0 -3 -f boot.img -o boot.img.zst
+          zstd -T0 -3 -f vbmeta-disabled.img -o vbmeta-disabled.img.zst
+          zstd -T0 -3 -f xiaomi-cupid.img -o xiaomi-cupid.img.zst
+          rm -f boot.img vbmeta-disabled.img xiaomi-cupid.img
+          for f in *.zst; do
+            if [ "$(stat -c%s "$f")" -gt 1900000000 ]; then
+              split -b 1800M -d -a 2 "$f" "$f.part-"
+              rm -f "$f"
+            fi
+          done
+          ls -lh
+          du -sh .
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: cupid build ${{ github.run_number }}
+          prerelease: true
+          files: |
+            out/*
