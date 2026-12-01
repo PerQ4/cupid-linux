@@ -53,7 +53,7 @@ jobs:
             | base64 -d | sudo tee /usr/local/bin/avbtool >/dev/null
           sudo chmod +x /usr/local/bin/avbtool
           avbtool --help >/dev/null
-          pmbootstrap --version
+          "$HOME/pmbvenv/bin/pmbootstrap" --version
 
       - name: Prepare pmaports and config
         run: |
