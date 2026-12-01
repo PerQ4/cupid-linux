@@ -14,7 +14,7 @@ rc=$?
 # build dependencies. The files are in place: clear the broken flags and
 # build once more without recreating the buildroot (--lax).
 retry=
-for root in "$WORK"/chroot_buildroot_*; do
+for root in "$WORK"/chroot_buildroot_* "$WORK"/chroot_native; do
 	db="$root/lib/apk/db/installed"
 	[ -f "$db" ] || continue
 	broken=$(awk '/^P:/ { p = substr($0, 3) } /^f:/ { print p }' "$db" | sort -u | tr '\n' ' ')

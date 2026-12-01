@@ -80,6 +80,13 @@ jobs:
           scripts/build.sh
           df -h /
 
+      - name: Show pmbootstrap log on failure
+        if: failure()
+        run: |
+          tail -n 200 build.log || true
+          echo "----- pmbootstrap log -----"
+          tail -n 500 "$HOME/.local/var/pmbootstrap-cupid/log.txt" || true
+
       - name: Pack images
         run: |
           cd out
