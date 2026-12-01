@@ -68,6 +68,7 @@ jobs:
           CUPID_UI=console
           CUPID_PASSWORD=cupidpot
           CUPID_NO_LOCAL=1
+          CUPID_TEMP_PACKAGES=
           EOF
           export PATH="$HOME/pmbvenv/bin:$PATH"
           scripts/setup.sh
